@@ -262,10 +262,18 @@ await ffmpeg.load({
     await ffmpeg.deleteFile(inputName);
     await ffmpeg.deleteFile(outputName);
 
-  } catch (error) {
-    console.error(error);
-    status.textContent =
-      "Processing failed: " + error.message;
+
+} catch (error) {
+  console.error("FFmpeg processing error:", error);
+
+  const errorMessage =
+    error?.message ||
+    (typeof error === "string" ? error : JSON.stringify(error)) ||
+    "Unknown FFmpeg error";
+
+  status.textContent =
+    "Processing failed: " + errorMessage;
+
   } finally {
     start.disabled = false;
   }
