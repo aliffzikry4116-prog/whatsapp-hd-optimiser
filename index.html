@@ -1,0 +1,267 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp HD Optimiser</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 25px 16px;
+  font-family: Arial, sans-serif;
+  background: #101827;
+  color: white;
+}
+
+.container {
+  max-width: 550px;
+  margin: 35px auto;
+}
+
+h1 { color: #35d99a; }
+
+.subtitle {
+  color: #aab6c5;
+  line-height: 1.5;
+}
+
+.panel {
+  background: #1b2738;
+  padding: 20px;
+  border-radius: 16px;
+  margin-top: 22px;
+}
+
+input, select, button {
+  width: 100%;
+  padding: 13px;
+  margin-top: 12px;
+  border-radius: 9px;
+  font-size: 15px;
+}
+
+input, select {
+  background: #26364a;
+  color: white;
+  border: 1px solid #536176;
+}
+
+button {
+  background: #16a36a;
+  color: white;
+  border: none;
+  font-weight: bold;
+}
+
+button:disabled {
+  opacity: .5;
+}
+
+#status {
+  color: #35d99a;
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+
+progress {
+  width: 100%;
+  margin-top: 15px;
+}
+
+a {
+  display: block;
+  color: #35d99a;
+  margin-top: 18px;
+  font-weight: bold;
+}
+
+small { color: #aab6c5; }
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>WhatsApp HD Optimiser</h1>
+<p class="subtitle">
+Prepare your videos for WhatsApp Status
+using high-quality video encoding.
+</p>
+
+<div class="panel">
+  <h3>1. Select your video</h3>
+  <input type="file" id="video"
+  accept="video/mp4,video/quicktime,.mov">
+
+  <small id="info">No video selected.</small>
+</div>
+
+<div class="panel">
+  <h3>2. Video settings</h3>
+
+  <label>Resolution</label>
+  <select id="resolution">
+    <option value="1080">1080p</option>
+    <option value="720">720p</option>
+  </select>
+
+  <label>Quality</label>
+  <select id="quality">
+    <option value="18">Very High</option>
+    <option value="20">High</option>
+    <option value="23">Balanced</option>
+  </select>
+
+  <p><small>Lower CRF values generally mean higher quality and larger files.</small></p>
+</div>
+
+<div class="panel">
+  <h3>3. Process video</h3>
+  <button id="start">Optimise Video</button>
+  <progress id="progress" value="0" max="100"></progress>
+  <p id="status">Ready.</p>
+  <a id="download" hidden>Download optimised video</a>
+</div>
+
+</div>
+
+<script type="module">
+import { FFmpeg } from
+"https://esm.sh/@ffmpeg/ffmpeg@0.12.10";
+
+import { toBlobURL } from
+"https://esm.sh/@ffmpeg/util@0.12.1";
+
+const ffmpeg = new FFmpeg();
+
+const video = document.getElementById("video");
+const info = document.getElementById("info");
+const start = document.getElementById("start");
+const status = document.getElementById("status");
+const progress = document.getElementById("progress");
+const download = document.getElementById("download");
+
+let loaded = false;
+let currentURL = null;
+
+video.addEventListener("change", () => {
+  const file = video.files[0];
+  if (!file) return;
+
+  info.textContent =
+    file.name + " | " +
+    (file.size / 1024 / 1024).toFixed(1) + " MB";
+
+  download.hidden = true;
+});
+
+start.addEventListener("click", async () => {
+  const file = video.files[0];
+
+  if (!file) {
+    status.textContent = "Please select a video first.";
+    return;
+  }
+
+  start.disabled = true;
+  download.hidden = true;
+  progress.value = 0;
+
+  const inputName = "original.mp4";
+  const outputName = "optimised.mp4";
+
+  try {
+    status.textContent = "Loading FFmpeg engine...";
+
+    if (!loaded) {
+      const base =
+        "https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd";
+
+      await ffmpeg.load({
+        coreURL: await toBlobURL(
+          base + "/ffmpeg-core.js",
+          "text/javascript"
+        ),
+        wasmURL: await toBlobURL(
+          base + "/ffmpeg-core.wasm",
+          "application/wasm"
+        )
+      });
+
+      loaded = true;
+    }
+
+    ffmpeg.on("progress", ({ progress: p }) => {
+      progress.value = Math.max(
+        0, Math.min(100, Math.round(p * 100))
+      );
+      status.textContent =
+        "Processing: " + progress.value + "%";
+    });
+
+    status.textContent = "Reading original video...";
+
+    await ffmpeg.writeFile(
+      inputName,
+      new Uint8Array(await file.arrayBuffer())
+    );
+
+    const height = Number(
+      document.getElementById("resolution").value
+    );
+
+    const width = Math.round(height * 9 / 16);
+    const crf = document.getElementById("quality").value;
+
+    status.textContent = "Optimising video...";
+
+    await ffmpeg.exec([
+      "-i", inputName,
+      "-map", "0:v:0",
+      "-map", "0:a?",
+      "-vf",
+      `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1`,
+      "-c:v", "libx264",
+      "-preset", "ultrafast",
+      "-crf", crf,
+      "-pix_fmt", "yuv420p",
+      "-c:a", "aac",
+      "-b:a", "128k",
+      "-movflags", "+faststart",
+      outputName
+    ]);
+
+    const data = await ffmpeg.readFile(outputName);
+
+    const blob = new Blob([data], {
+      type: "video/mp4"
+    });
+
+    if (currentURL) URL.revokeObjectURL(currentURL);
+
+    currentURL = URL.createObjectURL(blob);
+
+    download.href = currentURL;
+    download.download = "WhatsApp-HD.mp4";
+    download.hidden = false;
+
+    status.textContent = "Conversion completed!";
+
+    await ffmpeg.deleteFile(inputName);
+    await ffmpeg.deleteFile(outputName);
+
+  } catch (error) {
+    console.error(error);
+    status.textContent =
+      "Processing failed: " + error.message;
+  } finally {
+    start.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
